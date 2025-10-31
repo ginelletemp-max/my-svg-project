@@ -1,0 +1,542 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Video Editor</title>
+  <style>
+    *, *::before, *::after { box-sizing: border-box; }
+    :root {
+      --bg: #0f1115;
+      --panel: #151823;
+      --panel-2: #1b2030;
+      --text: #e6e9ef;
+      --muted: #a9b1bd;
+      --accent: #6aa6ff;
+      --accent-2: #8b5cf6;
+      --danger: #ff6b6b;
+      --ok: #22c55e;
+      --border: #273043;
+    }
+    html, body {
+      height: 100%;
+    }
+    body {
+      margin: 0;
+      font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: linear-gradient(180deg, var(--bg), #0c0e12 40%);
+      color: var(--text);
+    }
+    .app {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      height: 100%;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 16px;
+      background: linear-gradient(180deg, var(--panel), var(--panel-2));
+      border-bottom: 1px solid var(--border);
+    }
+    header .title {
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    header .spacer { flex: 1; }
+    .btn {
+      appearance: none;
+      border: 1px solid var(--border);
+      background: #111522;
+      color: var(--text);
+      border-radius: 8px;
+      padding: 8px 12px;
+      cursor: pointer;
+    }
+    .btn.primary { background: linear-gradient(180deg, var(--accent), #3b82f6); border-color: transparent; color: white; }
+    .btn.ghost { background: transparent; }
+    .btn[disabled] { opacity: 0.6; cursor: not-allowed; }
+    .sep { width: 1px; height: 28px; background: var(--border); margin: 0 8px; }
+
+    main {
+      display: grid;
+      grid-template-columns: 1fr 320px;
+      gap: 12px;
+      padding: 12px;
+    }
+    .viewer {
+      display: grid;
+      grid-template-rows: 1fr auto;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .stage {
+      display: grid;
+      place-items: center;
+      background: #0a0d14;
+      border-bottom: 1px solid var(--border);
+      min-height: 300px;
+      position: relative;
+    }
+    video { max-width: 100%; max-height: 100%; background: black; border-radius: 8px; }
+    canvas { display: none; }
+    .transport {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--panel-2);
+      border-top: 1px solid var(--border);
+    }
+    .timecode { font-feature-settings: "tnum" on, "zero" on; color: var(--muted); min-width: 92px; text-align: center; }
+    input[type="range"] { width: 100%; }
+
+    .side {
+      display: grid;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+      height: fit-content;
+    }
+    .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 12px; }
+    .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .row.space { justify-content: space-between; }
+    label { color: var(--muted); font-size: 12px; }
+    .kbd { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace; padding: 2px 6px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 6px; color: var(--text); background: #0d1320; }
+    .track {
+      background: #0b101a;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 8px;
+      overflow: hidden;
+    }
+    .timeline { position: relative; height: 40px; width: 100%; background: linear-gradient(180deg, #0e1422, #0b101a); border-radius: 6px; overflow: hidden; }
+    .playhead { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--accent); }
+    .range {
+      position: absolute; top: 0; bottom: 0; background: rgba(99,102,241,0.18); border-left: 2px solid var(--accent-2); border-right: 2px solid var(--accent-2);
+    }
+    footer { padding: 10px 14px; color: var(--muted); border-top: 1px solid var(--border); background: linear-gradient(180deg, var(--panel), var(--panel-2)); }
+    .hint { color: var(--muted); font-size: 12px; }
+    .progress { width: 100%; height: 8px; background: #0c1220; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+    .progress > span { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent-2)); width: 0%; }
+    .transport input[type="range"] { flex: 1 1 auto; min-width: 120px; }
+    .row input.btn, .row select.btn, .row .btn { max-width: 100%; }
+    #inTime, #outTime { flex: 1 1 120px; min-width: 120px; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="title">Video Editor</div>
+      <div class="sep"></div>
+      <input id="fileInput" type="file" accept="video/*" hidden>
+      <button class="btn primary" id="openBtn">Open Video…</button>
+      <button class="btn" id="saveBtn" disabled>Export Trim</button>
+      <div class="spacer"></div>
+      <span class="hint">Space: Play/Pause • I/O: Set In/Out • E: Export</span>
+    </header>
+
+    <main>
+      <section class="viewer">
+        <div class="stage">
+          <video id="video" crossorigin="anonymous"></video>
+          <canvas id="canvas"></canvas>
+        </div>
+        <div class="transport">
+          <button class="btn" id="playBtn">Play</button>
+          <div class="timecode" id="tc">00:00:00.000</div>
+          <input type="range" id="seek" min="0" max="0" step="0.001" value="0">
+          <div class="timecode" id="dur">00:00:00.000</div>
+        </div>
+      </section>
+
+      <aside class="side">
+        <div class="card">
+          <div class="row space">
+            <div>
+              <label>Trim</label>
+            </div>
+            <div class="row">
+              <button class="btn ghost" id="setInBtn">Set In <span class="kbd">I</span></button>
+              <button class="btn ghost" id="setOutBtn">Set Out <span class="kbd">O</span></button>
+              <button class="btn ghost" id="clearTrimBtn">Clear</button>
+            </div>
+          </div>
+          <div class="track" style="margin-top:8px">
+            <div class="timeline" id="timeline">
+              <div class="range" id="range" style="left:0%; right:0%"></div>
+              <div class="playhead" id="playhead" style="left:0%"></div>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <label>In</label>
+            <input class="btn" id="inTime" type="text" value="00:00:00.000">
+            <div class="spacer"></div>
+            <label>Out</label>
+            <input class="btn" id="outTime" type="text" value="—">
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row space">
+            <label>Playback</label>
+            <div class="row">
+              <label>Rate</label>
+              <input id="rate" type="range" min="0.25" max="2" step="0.05" value="1" style="width:140px">
+              <span id="rateVal">1.00×</span>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <label>Volume</label>
+            <input id="volume" type="range" min="0" max="1" step="0.01" value="1" style="width:180px">
+            <button class="btn" id="muteBtn">Mute</button>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row space">
+            <label>Export</label>
+            <div class="row">
+              <label>FPS</label>
+              <input id="fps" type="number" class="btn" value="30" min="1" max="60" step="1" style="width:72px">
+              <label>Size</label>
+              <select id="size" class="btn">
+                <option value="source">Source</option>
+                <option value="1080p">1920×1080</option>
+                <option value="720p">1280×720</option>
+                <option value="480p">854×480</option>
+              </select>
+              <select id="format" class="btn">
+                <option value="webm">WebM (VP9/Opus)</option>
+              </select>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <button class="btn primary" id="exportBtn" disabled>Export Trim <span class="kbd">E</span></button>
+          </div>
+          <div class="row" style="margin-top:8px">
+            <div class="progress"><span id="exportProgress"></span></div>
+          </div>
+          <div id="downloadRow" class="row" style="margin-top:8px; display:none">
+            <a id="downloadLink" class="btn" href="#" download>Download</a>
+            <span id="outInfo" class="hint"></span>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer>
+      Works best in Chromium-based browsers. Exports use canvas + MediaRecorder; audio is merged from source when available.
+    </footer>
+  </div>
+
+  <script>
+    const el = (id) => document.getElementById(id);
+    const video = el('video');
+    const canvas = el('canvas');
+    const ctx = canvas.getContext('2d');
+    const fileInput = el('fileInput');
+    const openBtn = el('openBtn');
+    const saveBtn = el('saveBtn');
+    const exportBtn = el('exportBtn');
+    const seek = el('seek');
+    const playBtn = el('playBtn');
+    const tc = el('tc');
+    const dur = el('dur');
+    const timeline = el('timeline');
+    const playhead = el('playhead');
+    const range = el('range');
+    const inTimeInput = el('inTime');
+    const outTimeInput = el('outTime');
+    const setInBtn = el('setInBtn');
+    const setOutBtn = el('setOutBtn');
+    const clearTrimBtn = el('clearTrimBtn');
+    const rate = el('rate');
+    const rateVal = el('rateVal');
+    const volume = el('volume');
+    const muteBtn = el('muteBtn');
+    const fpsInput = el('fps');
+    const sizeSelect = el('size');
+    const formatSelect = el('format');
+    const exportProgress = el('exportProgress');
+    const downloadRow = el('downloadRow');
+    const downloadLink = el('downloadLink');
+    const outInfo = el('outInfo');
+
+    let objectUrl = null;
+    let trimIn = 0;
+    let trimOut = null; // null means till end
+    let isDraggingTimeline = false;
+    let lastRAF = 0;
+
+    function fmt(t) {
+      if (!Number.isFinite(t)) return '—';
+      const ms = Math.max(0, t * 1000);
+      const h = Math.floor(ms / 3600000);
+      const m = Math.floor((ms % 3600000) / 60000);
+      const s = Math.floor((ms % 60000) / 1000);
+      const mm = Math.floor(ms % 1000);
+      const pad = (n, l=2) => String(n).padStart(l, '0');
+      return `${pad(h)}:${pad(m)}:${pad(s)}.${pad(mm,3)}`;
+    }
+
+    function timeToSeconds(text) {
+      if (!text || text === '—') return null;
+      const m = text.trim().match(/^(\d{2}):(\d{2}):(\d{2})\.(\d{1,3})$/);
+      if (!m) return null;
+      const [_, hh, mm, ss, ms] = m;
+      return (+hh)*3600 + (+mm)*60 + (+ss) + (+ms)/1000;
+    }
+
+    function updateUIFromTrim() {
+      inTimeInput.value = fmt(trimIn);
+      outTimeInput.value = trimOut == null ? '—' : fmt(trimOut);
+      if (video.duration && Number.isFinite(video.duration)) {
+        const startPct = (trimIn / video.duration) * 100;
+        const endPct = ((trimOut ?? video.duration) / video.duration) * 100;
+        range.style.left = `${startPct}%`;
+        range.style.right = `${100 - endPct}%`;
+      }
+      exportBtn.disabled = !video.src || (trimOut != null && trimOut <= trimIn);
+      saveBtn.disabled = exportBtn.disabled;
+    }
+
+    function updateTimeUI() {
+      tc.textContent = fmt(video.currentTime);
+      dur.textContent = fmt(video.duration);
+      if (Number.isFinite(video.duration)) {
+        seek.max = String(video.duration);
+        seek.value = String(video.currentTime);
+        const pct = (video.currentTime / video.duration) * 100;
+        playhead.style.left = `${pct}%`;
+      }
+    }
+
+    async function loadFile(file) {
+      if (!file) return;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(file);
+      video.src = objectUrl;
+      await video.play().catch(()=>{});
+      video.pause();
+      video.currentTime = 0;
+    }
+
+    function fitCanvasToVideo() {
+      const size = sizeSelect.value;
+      if (size === 'source') {
+        canvas.width = video.videoWidth || 1920;
+        canvas.height = video.videoHeight || 1080;
+      } else if (size === '1080p') {
+        canvas.width = 1920; canvas.height = 1080;
+      } else if (size === '720p') {
+        canvas.width = 1280; canvas.height = 720;
+      } else if (size === '480p') {
+        canvas.width = 854; canvas.height = 480;
+      }
+    }
+
+    function drawFrame() {
+      const vw = video.videoWidth || 1;
+      const vh = video.videoHeight || 1;
+      const cw = canvas.width;
+      const ch = canvas.height;
+      // letterbox fit
+      const scale = Math.min(cw / vw, ch / vh);
+      const dw = Math.floor(vw * scale);
+      const dh = Math.floor(vh * scale);
+      const dx = Math.floor((cw - dw) / 2);
+      const dy = Math.floor((ch - dh) / 2);
+      ctx.fillStyle = '#000';
+      ctx.fillRect(0, 0, cw, ch);
+      ctx.drawImage(video, dx, dy, dw, dh);
+    }
+
+    function animate() {
+      updateTimeUI();
+      if (trimOut != null && video.currentTime >= trimOut - 1e-3) {
+        video.pause();
+        video.currentTime = trimIn;
+      }
+      lastRAF = requestAnimationFrame(animate);
+    }
+
+    function setPlaying(playing) {
+      if (playing) {
+        if (trimOut != null && video.currentTime >= trimOut) video.currentTime = trimIn;
+        video.play();
+        playBtn.textContent = 'Pause';
+      } else {
+        video.pause();
+        playBtn.textContent = 'Play';
+      }
+    }
+
+    // Event wiring
+    openBtn.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', () => loadFile(fileInput.files[0]));
+    playBtn.addEventListener('click', () => setPlaying(video.paused));
+    seek.addEventListener('input', () => { video.currentTime = parseFloat(seek.value); });
+    video.addEventListener('loadedmetadata', () => {
+      updateTimeUI();
+      fitCanvasToVideo();
+      trimIn = 0; trimOut = null; updateUIFromTrim();
+      cancelAnimationFrame(lastRAF);
+      lastRAF = requestAnimationFrame(animate);
+    });
+    video.addEventListener('timeupdate', updateTimeUI);
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+      if (['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) return;
+      if (e.code === 'Space') { e.preventDefault(); setPlaying(video.paused); }
+      if (e.key.toLowerCase() === 'i') { trimIn = video.currentTime; if (trimOut!=null && trimOut < trimIn) trimOut = null; updateUIFromTrim(); }
+      if (e.key.toLowerCase() === 'o') { trimOut = video.currentTime; if (trimOut < trimIn) trimIn = trimOut; updateUIFromTrim(); }
+      if (e.key.toLowerCase() === 'e') { exportBtn.click(); }
+      if (e.key === 'ArrowLeft') { video.currentTime = Math.max(0, video.currentTime - 0.033); }
+      if (e.key === 'ArrowRight') { video.currentTime = Math.min(video.duration||0, video.currentTime + 0.033); }
+    });
+
+    // Timeline interactions
+    function timelinePctFromEvent(ev) {
+      const rect = timeline.getBoundingClientRect();
+      const x = Math.min(Math.max(ev.clientX - rect.left, 0), rect.width);
+      return rect.width ? x / rect.width : 0;
+    }
+    timeline.addEventListener('mousedown', (ev) => {
+      isDraggingTimeline = true;
+      const pct = timelinePctFromEvent(ev);
+      if (Number.isFinite(video.duration)) {
+        video.currentTime = pct * video.duration;
+      }
+    });
+    window.addEventListener('mousemove', (ev) => {
+      if (!isDraggingTimeline) return;
+      const pct = timelinePctFromEvent(ev);
+      if (Number.isFinite(video.duration)) {
+        video.currentTime = pct * video.duration;
+      }
+    });
+    window.addEventListener('mouseup', () => { isDraggingTimeline = false; });
+
+    // Trim buttons and IO fields
+    setInBtn.addEventListener('click', () => { trimIn = video.currentTime; if (trimOut!=null && trimOut < trimIn) trimOut = null; updateUIFromTrim(); });
+    setOutBtn.addEventListener('click', () => { trimOut = video.currentTime; if (trimOut < trimIn) trimIn = trimOut; updateUIFromTrim(); });
+    clearTrimBtn.addEventListener('click', () => { trimIn = 0; trimOut = null; updateUIFromTrim(); });
+    inTimeInput.addEventListener('change', () => { const t = timeToSeconds(inTimeInput.value); if (t != null) { trimIn = Math.max(0, Math.min(t, (trimOut ?? video.duration) || t)); updateUIFromTrim(); } else { inTimeInput.value = fmt(trimIn); } });
+    outTimeInput.addEventListener('change', () => { const t = timeToSeconds(outTimeInput.value); if (t != null) { trimOut = Math.max(trimIn, Math.min(t, video.duration||t)); updateUIFromTrim(); } else { outTimeInput.value = trimOut==null?'—':fmt(trimOut); } });
+
+    // Playback settings
+    rate.addEventListener('input', () => { video.playbackRate = parseFloat(rate.value); rateVal.textContent = `${parseFloat(rate.value).toFixed(2)}×`; });
+    volume.addEventListener('input', () => { video.volume = parseFloat(volume.value); });
+    muteBtn.addEventListener('click', () => { video.muted = !video.muted; muteBtn.textContent = video.muted ? 'Unmute' : 'Mute'; });
+
+    // Export logic
+    async function exportTrim() {
+      if (!video.src) return;
+      const start = trimIn;
+      const end = trimOut ?? video.duration;
+      if (!(Number.isFinite(start) && Number.isFinite(end) && end > start)) return;
+
+      fitCanvasToVideo();
+      const fps = Math.max(1, Math.min(60, parseInt(fpsInput.value || '30', 10)));
+      const useWebM = formatSelect.value === 'webm';
+      const mime = useWebM ? 'video/webm;codecs=vp9,opus' : 'video/webm';
+
+      // Prepare streams
+      const canvasStream = canvas.captureStream(fps);
+      // Try to get audio track from the video element
+      let audioTrack = null;
+      try {
+        const vs = video.captureStream?.();
+        if (vs) {
+          const at = vs.getAudioTracks();
+          if (at && at.length) audioTrack = at[0];
+        }
+      } catch (e) {}
+
+      const mixed = new MediaStream([ canvasStream.getVideoTracks()[0] ].filter(Boolean));
+      if (audioTrack) mixed.addTrack(audioTrack);
+
+      const recordedChunks = [];
+      let recorder;
+      try {
+        recorder = new MediaRecorder(mixed, { mimeType: mime, videoBitsPerSecond: 6_000_000, audioBitsPerSecond: 192_000 });
+      } catch (e) {
+        alert('MediaRecorder not supported with the selected format in this browser.');
+        return;
+      }
+
+      recorder.ondataavailable = (ev) => { if (ev.data && ev.data.size) recordedChunks.push(ev.data); };
+      recorder.onstop = () => {
+        exportProgress.style.width = '0%';
+        const blob = new Blob(recordedChunks, { type: 'video/webm' });
+        const url = URL.createObjectURL(blob);
+        downloadLink.href = url;
+        const name = `trim_${Math.round(start*1000)}-${Math.round(end*1000)}.webm`;
+        downloadLink.download = name;
+        downloadRow.style.display = '';
+        const duration = (end - start).toFixed(3);
+        outInfo.textContent = `${name} • ${duration}s • ${(blob.size/1_000_000).toFixed(2)} MB`;
+        setPlaying(false);
+        video.currentTime = start;
+      };
+
+      // Frame rendering loop for recording window
+      let rafId = 0;
+      let running = true;
+      function render() {
+        if (!running) return;
+        drawFrame();
+        if (video.currentTime >= end - 1/Math.max(30, fps)) {
+          running = false;
+          recorder.stop();
+          setTimeout(() => canvasStream.getTracks().forEach(t => t.stop()), 0);
+          return;
+        }
+        rafId = requestAnimationFrame(render);
+      }
+
+      // Start recording
+      exportProgress.style.width = '0%';
+      recorder.start(250);
+      video.currentTime = start;
+      // Set playbackRate = target fps relative to natural? Keep user's rate
+      video.play();
+
+      // Progress estimation (best-effort)
+      const total = end - start;
+      const progTimer = setInterval(() => {
+        const p = Math.max(0, Math.min(1, (video.currentTime - start) / total));
+        exportProgress.style.width = `${(p*100).toFixed(1)}%`;
+        if (!running) clearInterval(progTimer);
+      }, 100);
+
+      // Kick off the manual rendering loop that feeds the canvas
+      render();
+    }
+
+    exportBtn.addEventListener('click', exportTrim);
+    saveBtn.addEventListener('click', exportTrim);
+
+    // Enable export when a valid trim is set
+    const maybeEnableExport = () => updateUIFromTrim();
+    ['change','input'].forEach(evt => {
+      inTimeInput.addEventListener(evt, maybeEnableExport);
+      outTimeInput.addEventListener(evt, maybeEnableExport);
+    });
+
+    // Initial UI state
+    updateUIFromTrim();
+    updateTimeUI();
+  </script>
+</body>
+</html>
+
+
